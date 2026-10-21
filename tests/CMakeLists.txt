@@ -202,6 +202,9 @@ if (DISPATCH_USE_INTERNAL_WORKQUEUE)
   add_unit_test(dispatch_workqueue
                 SOURCES
                   dispatch_workqueue.c)
+  add_unit_test(dispatch_workqueue_idle
+                SOURCES
+                  dispatch_workqueue_idle.c)
 endif()
 
 # test-specific link options

@@ -77,6 +77,34 @@ typedef struct dispatch_workq_monitor_s {
 
 #if HAVE_DISPATCH_WORKQ_MONITORING
 static dispatch_workq_monitor_s _dispatch_workq_monitors[DISPATCH_QOS_NBUCKETS];
+
+/*
+ * The monitoring timer only runs while at least one worker is registered:
+ * without registered workers there is nothing to count or oversubscribe, and
+ * new work still brings up workers through _dispatch_root_queue_poke().
+ * Suspending it keeps idle processes from waking up once a second.
+ * All accesses to the count and the suspend/resume calls hold the lock, so
+ * the calls stay balanced.
+ */
+static dispatch_source_t _dispatch_workq_monitor_timer;
+static dispatch_unfair_lock_s _dispatch_workq_monitor_timer_lock;
+static int _dispatch_workq_num_registered_workers;
+
+static void
+_dispatch_workq_monitor_timer_update(int delta)
+{
+	_dispatch_unfair_lock_lock(&_dispatch_workq_monitor_timer_lock);
+	int old_count = _dispatch_workq_num_registered_workers;
+	int new_count = old_count + delta;
+	dispatch_assert(new_count >= 0);
+	_dispatch_workq_num_registered_workers = new_count;
+	if (old_count == 0 && new_count > 0) {
+		dispatch_resume(_dispatch_workq_monitor_timer);
+	} else if (old_count > 0 && new_count == 0) {
+		dispatch_suspend(_dispatch_workq_monitor_timer);
+	}
+	_dispatch_unfair_lock_unlock(&_dispatch_workq_monitor_timer_lock);
+}
 #endif
 
 #pragma mark Implementation of the monitoring subsystem.
@@ -104,6 +132,7 @@ _dispatch_workq_worker_register(dispatch_queue_global_t root_q)
 	int worker_id = mon->num_registered_tids++;
 	mon->registered_tids[worker_id] = tid;
 	_dispatch_unfair_lock_unlock(&mon->registered_tid_lock);
+	_dispatch_workq_monitor_timer_update(1);
 #else
 	(void)root_q;
 #endif // HAVE_DISPATCH_WORKQ_MONITORING
@@ -119,6 +148,7 @@ _dispatch_workq_worker_unregister(dispatch_queue_global_t root_q)
 	dispatch_workq_monitor_t mon = &_dispatch_workq_monitors[bucket];
 	dispatch_assert(mon->dq == root_q);
 	dispatch_tid tid = _dispatch_tid_self();
+	bool found = false;
 	_dispatch_unfair_lock_lock(&mon->registered_tid_lock);
 	for (int i = 0; i < mon->num_registered_tids; i++) {
 		if (mon->registered_tids[i] == tid) {
@@ -126,10 +156,12 @@ _dispatch_workq_worker_unregister(dispatch_queue_global_t root_q)
 			mon->registered_tids[i] = mon->registered_tids[last];
 			mon->registered_tids[last] = 0;
 			mon->num_registered_tids--;
+			found = true;
 			break;
 		}
 	}
 	_dispatch_unfair_lock_unlock(&mon->registered_tid_lock);
+	if (found) _dispatch_workq_monitor_timer_update(-1);
 #else
 	(void)root_q;
 #endif // HAVE_DISPATCH_WORKQ_MONITORING
@@ -415,6 +447,9 @@ _dispatch_workq_init_once(void *context DISPATCH_UNUSED)
 			NSEC_PER_SEC, 0);
 	dispatch_source_set_event_handler_f(ds, _dispatch_workq_monitor_pools);
 	dispatch_set_context(ds, ds); // avoid appearing as leaked
+	// Starts suspended; the first registered worker resumes it.
+	dispatch_suspend(ds);
+	_dispatch_workq_monitor_timer = ds;
 	dispatch_activate(ds);
 #endif // HAVE_DISPATCH_WORKQ_MONITORING
 }
