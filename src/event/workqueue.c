@@ -87,6 +87,13 @@ static dispatch_workq_monitor_s _dispatch_workq_monitors[DISPATCH_QOS_NBUCKETS];
  * the calls stay balanced.
  */
 static dispatch_source_t _dispatch_workq_monitor_timer;
+
+// hyp3r (not upstream): lets downstream CI check, with grep or strings, that a
+// libdispatch.so/.a or a statically linked binary carries this change (SC-0031).
+// retain keeps it through --gc-sections; it adds no exported symbol.
+__attribute__((used, retain))
+static const char _dispatch_hyp3r_workq_monitor_idle_marker[] =
+		"hyp3r-dispatch-workq-monitor-idle-v1";
 static dispatch_unfair_lock_s _dispatch_workq_monitor_timer_lock;
 static int _dispatch_workq_num_registered_workers;
 
