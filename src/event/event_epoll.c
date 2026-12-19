@@ -151,6 +151,20 @@ _dispatch_muxnote_signal_install(int signo)
 		.sa_flags = SA_RESTART,
 	};
 	struct sigaction old;
+	sigset_t mask;
+
+	// The handler forwards the signal to the manager thread, where it must
+	// stay pending for the signalfd. _dispatch_sigmask() leaves some signals
+	// unblocked on all dispatch threads (SIGPIPE, SIGPROF, the fault
+	// signals): the manager thread would then take the forwarded signal
+	// itself and forward it again, forever. Registration runs on the manager
+	// thread outside of any handler, so blocking the signal here persists
+	// (a mask set in the handler is undone by sigreturn). This is done on
+	// every registration (it is idempotent) and before the handler is
+	// installed, so that the manager thread never runs it.
+	sigemptyset(&mask);
+	sigaddset(&mask, signo);
+	dispatch_assume_zero(pthread_sigmask(SIG_BLOCK, &mask, NULL));
 
 	// The first source for a signal installs the handler unconditionally.
 	// Later registrations reinstall it only if the disposition has been

@@ -172,7 +172,8 @@ endif()
 if(LINUX)
   list(APPEND DISPATCH_C_TESTS
        read_hup
-       signal_ign)
+       signal_ign
+       signal_unblocked)
 endif()
 if(APPLE)
   list(APPEND DISPATCH_C_TESTS
