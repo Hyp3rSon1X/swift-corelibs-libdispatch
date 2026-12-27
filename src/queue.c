@@ -6274,7 +6274,14 @@ _dispatch_worker_thread(void *context)
 	if (rc != -1 || errno == 0) {
 		_dispatch_thread_setspecific(dispatch_priority_key, (void *)(uintptr_t)pp);
 	} else {
-		_dispatch_log("Failed to set thread priority for worker thread: pqc=%p errno=%d\n", pqc, errno);
+		// An unprivileged process may not raise its priority (EACCES), so this
+		// fails for every worker thread above the default QoS. Workers come and
+		// go every few seconds: log it only once.
+		static int logged;
+		int err = errno;
+		if (os_atomic_xchg(&logged, 1, relaxed) == 0) {
+			_dispatch_log("Failed to set thread priority for worker thread: pqc=%p errno=%d (logged once)\n", pqc, err);
+		}
 	}
 #elif defined(_WIN32)
 	pp = _dispatch_priority_to_pp_strip_flags(pri);
