@@ -277,11 +277,12 @@ public struct DispatchData : RandomAccessCollection {
 	public subscript(index: Index) -> UInt8 {
 		var offset = 0
 		let subdata = CDispatch.dispatch_data_copy_region(__wrapped.__wrapped, index, &offset)
+		defer { _swift_dispatch_release(unsafeBitCast(subdata, to: dispatch_object_t.self)) }
 
 		var ptr: UnsafeRawPointer? = nil
 		var size = 0
 		let map = CDispatch.dispatch_data_create_map(subdata, &ptr, &size)
-		defer { _fixLifetime(map) }
+		defer { _swift_dispatch_release(unsafeBitCast(map, to: dispatch_object_t.self)) }
 
 		return ptr!.load(fromByteOffset: index - offset, as: UInt8.self)
 	}
